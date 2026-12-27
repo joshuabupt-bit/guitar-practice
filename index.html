@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>吉他练习台</title>
-<meta name="claude:search" content="吉他练习台：节拍器加常用和弦指法图（guitar practice, metronome, chord chart）。可调速度、拍号、细分和重音，支持点按测速与渐进加速；和弦库可筛选、搜索、试听；还能选一组和弦进行，跟着节拍自动提示换和弦。红色琴身、白色护板、玫瑰木指板的外观。">
+<meta name="claude:search" content="吉他练习台：节拍器加常用和弦指法图（guitar practice, metronome, chord chart）。可调速度、拍号、细分和重音，支持点按测速与渐进加速；和弦库可筛选、搜索、试听；还能选一组和弦进行，或把自己搭配的和弦命名保存，跟着节拍自动提示换和弦。红色琴身、白色护板、玫瑰木指板的外观。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#171110);--ink:light-dark(#1d1412,#f6eeec);--soft:light-dark(#6a5b57,#b9a8a3);--line:light-dark(#dccfcb,#46352f);--red:light-dark(#c62c22,#86201a);--act:light-dark(#c62c22,#ff7a6b);--guard:light-dark(#fff,#241a18);--wood:#38201b;--blue:#a5e3ef}
@@ -70,12 +70,16 @@ h1{font-size:clamp(22px,3vw,32px);line-height:1.1}
 #prog span{display:flex;border-radius:10px;background:#4d2f28;overflow:hidden}#prog button{border:0;border-radius:0;padding:0 4px 0 12px;font-weight:700}#prog button+button{padding:0 10px 0 6px;font-weight:400;color:#d9beb5}
 #prog .cur{background:var(--blue);color:#17292d}#prog .cur button+button{color:#17292d}
 .neck .small{color:#dcc6bf}
+#saveF{gap:8px}#saveF input{flex:1 1 150px;height:44px;border:1.5px solid #7d574c;border-radius:10px;background:#4d2f28;color:#fff;padding:0 12px}#saveF input::placeholder{color:#cdb2a9}
+#saveF [type=submit]{background:var(--blue);color:#17292d;border-color:transparent;font-weight:700}#save:disabled{opacity:.45;cursor:default}
 </style>
   <div class="neck">
    <div class="row" style="justify-content:space-between"><b>换和弦练习</b><label><input type="checkbox" id="strum">每小节扫弦伴奏</label></div>
    <div class="now"><div><h2 id="curN"></h2><div id="curD"></div></div><div class="next"><span class="small" id="nextL">下一个</span><h3 id="nextN"></h3><div id="nextD"></div></div></div>
    <div id="prog"></div>
    <div class="row"><select id="preset" aria-label="选择和弦进行" style="flex:1 1 180px"></select><select id="bars" aria-label="每个和弦几小节" style="flex:1 1 140px"><option value="1">每和弦 1 小节</option><option value="2">每和弦 2 小节</option><option value="4">每和弦 4 小节</option></select><select id="add" aria-label="添加和弦" style="flex:1 1 140px"></select></div>
+   <div class="row" id="mine"><button id="save">保存这组和弦</button><button id="del" hidden>删除</button><button id="undo" hidden>撤销删除</button><span class="small" id="msg" role="status"></span></div>
+   <form class="row" id="saveF" hidden><input id="name" maxlength="24" placeholder="起个名字，如 副歌练习" aria-label="练习名称" autocomplete="off"><button type="submit">保存</button><button type="button" id="cancel">取消</button></form>
    <p class="small">开始后先空一小节预备，再跟拍换和弦。</p>
   </div>
  </div>
@@ -161,7 +165,7 @@ D/F# 挂留与转位 200232 100243`.split('\n').map(l=>{const[n,cat,f,g]=l.split
 const by=Object.fromEntries(C.map(c=>[c.n,c])),cats=['全部',...new Set(C.map(c=>c.cat))],open=[40,45,50,55,59,64];
 const P=[['流行：G D Em C','G D Em C'],['流行：C G Am F','C G Am F'],['新手：Em Am','Em Am'],['新手：A D E','A D E'],['民谣：Am F C G','Am F C G'],['卡农：C 调','C G Am Em F C F G'],['小调：Am Dm E7','Am Dm E7 Am'],['A 调 12 小节布鲁斯','A7 A7 A7 A7 D7 D7 A7 A7 E7 D7 A7 E7'],['爵士：Dm7 G7 Cmaj7','Dm7 G7 Cmaj7 Cmaj7']];
 const today=()=>{const d=new Date;return[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-')};
-const S={bpm:80,meter:4,sub:1,vol:80,acc:[2,1,1,1],ramp:false,every:4,step:5,goal:120,prog:['G','D','Em','C'],bars:1,strum:true,left:false,cat:'全部',day:today(),sec:0};
+const S={bpm:80,meter:4,sub:1,vol:80,acc:[2,1,1,1],ramp:false,every:4,step:5,goal:120,prog:['G','D','Em','C'],bars:1,strum:true,left:false,cat:'全部',day:today(),sec:0,saved:[],sel:null};
 let pos=0,on=false,count=false;
 const save=()=>{try{localStorage.setItem('guitar-practice',JSON.stringify(S))}catch{}};
 
@@ -228,7 +232,17 @@ function progUI(){const p=S.prog,c=by[p[pos]],n=by[p[(pos+1)%p.length]];
  $('curN').textContent=c?c.n:'自由练习';$('curD').innerHTML=c?draw(c,1):'<p class="small" style="margin-top:12px">选一组和弦进行，或从下方和弦库加入。</p>';
  document.querySelector('.next').hidden=!n;$('nextN').textContent=n?n.n:'';$('nextD').innerHTML=n?draw(n,1):'';
  $('prog').innerHTML=p.map((x,i)=>`<span class="${i===pos?'cur':''}"><button data-go="${i}">${x}</button><button data-rm="${i}" aria-label="移除 ${x}">×</button></span>`).join('')+(p.length?'<button data-clear>清空</button>':'');
- const k=P.findIndex(q=>q[1]===p.join(' '));$('preset').value=k<0?'':k}
+ presetUI()}
+/* 我的练习：和弦连同速度、拍号、细分、每和弦小节数一起保存 */
+const KEEP=['bpm','meter','sub','bars'],mine=()=>S.saved.find(x=>x.id===S.sel);
+function presetUI(){const m=mine(),k=P.findIndex(q=>q[1]===S.prog.join(' ')),z=$('preset');
+ const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o},grp=(l,a)=>{const g=document.createElement('optgroup');g.label=l;g.append(...a);return g};
+ const none=opt('','自选（未保存）');none.disabled=true;
+ z.replaceChildren(none,...(S.saved.length?[grp('我的练习',S.saved.map(x=>opt('s'+x.id,x.name+(x===m&&x.prog.join()!==S.prog.join()?'（已改动）':''))))]:[]),grp('常用进行',P.map((p,i)=>opt(i,p[0]))));
+ z.value=m?'s'+m.id:k<0?'':k;$('del').hidden=!m;$('save').disabled=!S.prog.length}
+function load(x){for(const k of KEEP){S[k]=x[k];if(k!=='bpm')$(k).value=x[k]}S.acc=[...x.acc];S.sel=x.id;pos=0;beatsUI();tempoUI();editProg([...x.prog])}
+function saveForm(open){$('saveF').hidden=!open;$('mine').hidden=open;if(open){$('name').value=mine()?.name||'';$('msg').textContent='';$('name').focus()}}
+let gone;
 function editProg(p){S.prog=p;pos=Math.min(pos,Math.max(0,p.length-1));save();on?(stop(),begin()):progUI()}
 function gridUI(){const q=$('q').value.trim().toLowerCase().replace('♯','#').replace('♭','b'),al={'a#':'bb','d#':'eb','g#':'ab','gb':'f#','db':'c#','abm':'g#m','gbm':'f#m','dbm':'c#m'},k=al[q]||q;
  const L=C.filter(c=>q?c.n.toLowerCase().startsWith(k)||c.n.toLowerCase().startsWith(q):S.cat==='全部'||c.cat===S.cat);
@@ -242,9 +256,8 @@ function show(c){cur=c;$('dN').textContent=c.n;$('dD').innerHTML=draw(c,1);
 
 function boot(d){
  let o;try{o=JSON.parse(localStorage.getItem('guitar-practice'))}catch{}
- Object.assign(S,o,d);S.prog=S.prog.filter(n=>by[n]);if(!cats.includes(S.cat))S.cat='全部';if(S.day!==today()){S.day=today();S.sec=0}
+ Object.assign(S,o,d);S.saved=(Array.isArray(S.saved)?S.saved:[]).map(x=>({...x,prog:x.prog.filter(n=>by[n])}));S.prog=S.prog.filter(n=>by[n]);if(!cats.includes(S.cat))S.cat='全部';if(S.day!==today()){S.day=today();S.sec=0}
  $('goal').innerHTML=Array.from({length:21},(_,i)=>`<option>${60+i*10}</option>`).join('');
- $('preset').innerHTML='<option value="" disabled>自选和弦进行</option>'+P.map((p,i)=>`<option value="${i}">${p[0]}</option>`).join('');
  $('add').innerHTML='<option value="">添加和弦…</option>'+cats.slice(1).map(k=>`<optgroup label="${k}">${C.filter(c=>c.cat===k).map(c=>`<option>${c.n}</option>`).join('')}</optgroup>`).join('');
  for(const i of['meter','sub','vol','every','step','goal','bars'])$(i).value=S[i];
  for(const i of['ramp','strum','left'])$(i).checked=S[i];$('rampBox').hidden=!S.ramp;
@@ -261,7 +274,15 @@ $('vol').oninput=e=>{S.vol=+e.target.value;if(out)out.gain.value=S.vol/100;save(
 $('ramp').onchange=e=>{S.ramp=e.target.checked;$('rampBox').hidden=!S.ramp;save()};
 $('strum').onchange=e=>{S.strum=e.target.checked;save()};
 $('left').onchange=e=>{S.left=e.target.checked;save();progUI();gridUI()};
-$('preset').onchange=e=>{pos=0;editProg(P[e.target.value][1].split(' '))};
+$('preset').onchange=e=>{const v=e.target.value;$('msg').textContent='';$('undo').hidden=true;if(v[0]==='s')load(S.saved.find(x=>'s'+x.id===v));else{S.sel=null;pos=0;editProg(P[v][1].split(' '))}};
+$('save').onclick=()=>saveForm(true);$('cancel').onclick=()=>{saveForm(false);$('save').focus()};
+$('saveF').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim()||S.prog.slice(0,4).join(' ');let x=S.saved.find(y=>y.name===name);const upd=!!x;
+ if(!x){x={id:Date.now().toString(36),name};S.saved.push(x)}
+ for(const k of KEEP)x[k]=S[k];x.acc=[...S.acc];x.prog=[...S.prog];S.sel=x.id;$('undo').hidden=true;
+ let ok=true;try{localStorage.setItem('guitar-practice',JSON.stringify(S))}catch{ok=false}
+ presetUI();saveForm(false);$('msg').textContent=ok?(upd?'已更新':'已保存')+'“'+name+'”':'浏览器不允许保存，关闭页面后会丢失';$('save').focus()};
+$('del').onclick=()=>{const i=S.saved.findIndex(x=>x.id===S.sel);if(i<0)return;gone=[i,S.saved[i]];S.saved.splice(i,1);S.sel=null;save();presetUI();$('msg').textContent='已删除“'+gone[1].name+'”';$('undo').hidden=false;$('undo').focus()};
+$('undo').onclick=()=>{S.saved.splice(gone[0],0,gone[1]);S.sel=gone[1].id;save();presetUI();$('undo').hidden=true;$('msg').textContent='已恢复';$('save').focus()};
 $('add').onchange=e=>{if(e.target.value)editProg([...S.prog,e.target.value]);e.target.value=''};
 $('prog').onclick=e=>{const d=e.target.dataset;if(d.go){if(on)return;pos=+d.go;progUI();listen(by[S.prog[pos]],.02)}else if(d.rm)editProg(S.prog.filter((_,i)=>i!==+d.rm));else if('clear'in d)editProg([])};
 $('q').oninput=gridUI;$('cats').onclick=e=>{const c=e.target.dataset.cat;if(c){S.cat=c;$('q').value='';gridUI();save()}};
